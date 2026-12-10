@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
 import * as documents from '../src/cloud/document.ts';
+import * as localTest from '../src/auth/localTest.ts';
 const compile=path=>ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 function load(code,deps){const module={exports:{}};new Function('require','module','exports',code)(name=>{if(name in deps)return deps[name];throw Error(name);},module,module.exports);return module.exports;}
 const cleanup=load(compile('../src/cloud/coverCleanup.ts'),{'./document':documents});
@@ -21,6 +22,7 @@ test('새 배경 DB 저장에 실패하면 이전 파일을 삭제하지 않고 
  const initial={version:1,onboarded:true,anniversaries:{},covers:{},plans:[],photos:[],entries:[]};
  const storage=load(compile('../src/storage.ts'),{
   './auth/callback':{accountStorageKey:id=>'account.'+id},
+  './auth/localTest':localTest,
   '@react-native-async-storage/async-storage':{getItem:async key=>local.get(key)??null,setItem:async(key,value)=>{local.set(key,value);}},
   './model':{initialState:initial},'./cloud/document':documents,'./cloud/coverCleanup':cleanup,
   './cloud/repository':{

@@ -1,14 +1,17 @@
 import {accountStorageKey} from './auth/callback';
+import {isLocalTestUserId,LOCAL_TEST_RECORDS_KEY} from './auth/localTest';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {initialState,type MemoryState} from './model';
 import {mergeDocuments,same,SyncConflict,type CloudDocument} from './cloud/document';
 import {accountClient,cleanupCovers,fetchAccount,hydrateDocument,newMeta,prepareDocument,writeAccount,type SyncMeta} from './cloud/repository';
 import {pendingCoverCleanup} from './cloud/coverCleanup';
-export type SyncStatus={phase:'idle'|'syncing'|'synced'|'offline'|'conflict';message:string;lastSyncedAt?:string};
+export type SyncStatus={phase:'idle'|'syncing'|'synced'|'offline'|'conflict'|'local-test';message:string;lastSyncedAt?:string};
+const localTestStatus:SyncStatus={phase:'local-test',message:'테스트001 · 이 기기에만 보관'};
+const recordKey=(id:string)=>isLocalTestUserId(id)?LOCAL_TEST_RECORDS_KEY:accountStorageKey(id);
 type Runtime={version:number;again:boolean;pull:boolean;running?:Promise<void>;state?:MemoryState;meta?:SyncMeta;status:SyncStatus;listeners:Set<(status:SyncStatus,state?:MemoryState)=>void>};
 const accounts=new Map<string,Runtime>();
 let writes:Promise<void>=Promise.resolve();
-function runtime(userId:string){accountStorageKey(userId);let r=accounts.get(userId);if(!r){r={version:0,again:false,pull:false,status:{phase:'idle',message:'동기화 준비 중'},listeners:new Set()};accounts.set(userId,r);}return r;}
+function runtime(userId:string){recordKey(userId);let r=accounts.get(userId);if(!r){r={version:0,again:false,pull:false,status:isLocalTestUserId(userId)?localTestStatus:{phase:'idle',message:'동기화 준비 중'},listeners:new Set()};accounts.set(userId,r);}return r;}
 function enqueue<T>(task:()=>Promise<T>):Promise<T>{const next=writes.then(task);writes=next.then(()=>{},()=>{});return next;}
 const metaKey=(id:string)=>accountStorageKey(id)+'.cloud.v1';
 const backupKey=(id:string)=>accountStorageKey(id)+'.before-cloud.v1';
@@ -16,7 +19,7 @@ function emit(r:Runtime,status:SyncStatus,state?:MemoryState){r.status=status;fo
 export function cloudStatus(userId:string){return runtime(userId).status;}
 export function subscribeCloud(userId:string,listener:(status:SyncStatus,state?:MemoryState)=>void){const r=runtime(userId);r.listeners.add(listener);listener(r.status);return()=>{r.listeners.delete(listener);};}
 async function readLocal(userId:string):Promise<MemoryState>{
- const raw=await AsyncStorage.getItem(accountStorageKey(userId));if(!raw)return {...initialState};
+ const raw=await AsyncStorage.getItem(recordKey(userId));if(!raw)return {...initialState};
  const d=JSON.parse(raw);if(d.version!==1||!Array.isArray(d.plans)||!Array.isArray(d.photos)||!Array.isArray(d.entries))throw Error('저장 형식 오류');return {...d,anniversaries:d.anniversaries??{}};
 }
 async function metadata(userId:string,r:Runtime){
@@ -63,6 +66,7 @@ async function applyPulled(userId:string,r:Runtime,version:number,result:Awaited
 }
 export async function loadState(userId:string):Promise<MemoryState>{
  const r=runtime(userId);await writes.catch(()=>{});const local=await readLocal(userId);r.state=local;
+ if(isLocalTestUserId(userId)){emit(r,localTestStatus);return local;}
  emit(r,{phase:'syncing',message:'계정 기록 불러오는 중…'});
  try{
   const result=await synchronize(userId,local,r);
@@ -93,9 +97,10 @@ function requestSync(userId:string,pull=false,preference?:'local'|'remote'){
 }
 export function saveState(state:MemoryState,userId:string):Promise<void>{
  const r=runtime(userId);r.version++;
- return enqueue(async()=>{await AsyncStorage.setItem(accountStorageKey(userId),JSON.stringify(state));r.state=state;}).then(()=>{void requestSync(userId);});
+ return enqueue(async()=>{await AsyncStorage.setItem(recordKey(userId),JSON.stringify(state));r.state=state;}).then(()=>{if(isLocalTestUserId(userId))emit(r,localTestStatus);else void requestSync(userId);});
 }
 export async function syncNow(userId:string,preference?:'local'|'remote'){
+ if(isLocalTestUserId(userId)){emit(runtime(userId),localTestStatus);return;}
  const r=runtime(userId);if(r.running)await r.running;
  if(preference){const state=r.state??await readLocal(userId);await AsyncStorage.setItem(accountStorageKey(userId)+'.conflict-backup.v1',JSON.stringify(state));}
  await requestSync(userId,true,preference);

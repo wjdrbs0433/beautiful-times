@@ -6,27 +6,34 @@ export function CalendarField({
   label,
   value,
   onChange,
+  maxYear,
 }: {
   label: string;
   value: string;
   onChange: (date: string) => void;
+  maxYear?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<"days" | "years" | "months">("days");
   const initial = (validDate(value) ? value : today()).split("-").map(Number);
-  const [month, setMonth] = useState({
+  const [cursor, setMonth] = useState({
     year: initial[0],
     month: initial[1] - 1,
   });
+  const capYear = (year: number) => maxYear === undefined ? year : Math.min(year, maxYear);
+  const month = { ...cursor, year: capYear(cursor.year) };
+  const canGoNext = maxYear === undefined || month.year < maxYear || month.month < 11;
   const first = new Date(month.year, month.month, 1).getDay();
   const count = new Date(month.year, month.month + 1, 0).getDate();
   const key = (day: number) =>
     `${month.year}-${String(month.month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   function shift(delta: number) {
     const d = new Date(month.year, month.month + delta, 1);
+    if (maxYear !== undefined && d.getFullYear() > maxYear) return;
     setMonth({ year: d.getFullYear(), month: d.getMonth() });
   }
   function selectPeriod(year: number, monthIndex: number) {
+    if (maxYear !== undefined && year > maxYear) return;
     const selectedDay = Number((validDate(value) ? value : today()).split("-")[2]);
     const lastDay = new Date(year, monthIndex + 1, 0).getDate();
     const day = Math.min(selectedDay, lastDay);
@@ -51,7 +58,7 @@ export function CalendarField({
             const [y, m] = (validDate(value) ? value : today())
               .split("-")
               .map(Number);
-            setMonth({ year: y, month: m - 1 });
+            setMonth({ year: capYear(y), month: m - 1 });
           }
           setOpen(!open);
           setStage("days");
@@ -95,10 +102,10 @@ export function CalendarField({
             </View>
             <Pressable
               accessibilityRole="button"
-              disabled={stage !== "days"}
+              disabled={stage !== "days" || !canGoNext}
               accessibilityLabel="다음 달"
               onPress={() => shift(1)}
-              style={[s.arrow, stage !== "days" && { opacity: 0 }]}
+              style={[s.arrow, stage !== "days" ? { opacity: 0 } : !canGoNext ? { opacity: 0.3 } : undefined]}
             >
               <Ionicons name="chevron-forward" size={22} />
             </Pressable>
@@ -108,7 +115,7 @@ export function CalendarField({
               <View style={s.yearGrid}>
                 {Array.from(
                   { length: 100 },
-                  (_, i) => new Date().getFullYear() + 10 - i,
+                  (_, i) => (maxYear ?? new Date().getFullYear() + 10) - i,
                 ).map((year) => (
                   <Pressable
                     key={year}

@@ -8,8 +8,11 @@ import {getAuthClient} from './client';
 import {openLogin} from './platform';
 import {kakaoLoginOptions} from './kakao';
 import {parseAuthCallback} from './callback';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {localTestEnabled,localTestUser,LOCAL_TEST_SESSION_KEY} from './localTest';
 export function AuthGate({children}:{children:(user:User,logout:()=>Promise<void>,testIdle:()=>Promise<void>)=>React.ReactNode}) {
  const [user,setUser]=useState<User|null>(null);
+ const [testUser,setTestUser]=useState<User|null>(null);
  const [ready,setReady]=useState(false);
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState('');
@@ -34,6 +37,9 @@ export function AuthGate({children}:{children:(user:User,logout:()=>Promise<void
   }
   async function initialize(){
    try{
+    if(localTestEnabled()&&await AsyncStorage.getItem(LOCAL_TEST_SESSION_KEY)==='test001'){
+     if(active){setTestUser(localTestUser());setReady(true);}
+    }
     const {client,activity}=await getAuthClient();if(!active)return;
     const {data}=client.auth.onAuthStateChange((_event,session)=>{if(active)setUser(session?.user??null);});
     unsubscribe=()=>data.subscription.unsubscribe();
@@ -86,7 +92,15 @@ export function AuthGate({children}:{children:(user:User,logout:()=>Promise<void
   finally{setBusy(false);}
  }
  async function logout(){const {client}=await getAuthClient();const result=await client.auth.signOut({scope:'local'});if(result.error)throw new Error('로그아웃을 완료하지 못했어요.');}
+ async function enterTest(){
+  if(!localTestEnabled()||busy)return;setBusy(true);setError('');
+  try{await AsyncStorage.setItem(LOCAL_TEST_SESSION_KEY,'test001');setTestUser(localTestUser());}
+  catch{setError('테스트 계정을 준비하지 못했어요. 기기 저장 공간을 확인해 주세요.');}
+  finally{setBusy(false);}
+ }
+ async function leaveTest(){await AsyncStorage.removeItem(LOCAL_TEST_SESSION_KEY);setTestUser(null);await restore();}
  if(!ready)return <SafeAreaView style={s.root}><View style={s.loading}><ActivityIndicator color="#687862"/><Text style={s.caption}>로그인 상태를 확인하고 있어요.</Text></View></SafeAreaView>;
+ if(localTestEnabled()&&testUser)return <>{children(testUser,leaveTest,async()=>{})}</>;
  if(user)return <>{children(user,logout,testIdle)}</>;
  return <SafeAreaView style={s.root}><ScrollView contentContainerStyle={s.content}>
   <View style={s.brand}><Text style={s.mark}>BT</Text><Text style={s.brandText}>BEAUTIFUL TIMES</Text></View>
@@ -95,6 +109,10 @@ export function AuthGate({children}:{children:(user:User,logout:()=>Promise<void
   <Text style={s.body}>둘만의 하루부터 가족의 여행까지.{"\n"}함께한 순간을 차곡차곡 담아 보세요.</Text>
   <Pressable accessibilityRole="button" disabled={busy} onPress={login} style={[s.kakao,busy&&{opacity:.6}]}><Ionicons name="chatbubble" size={20} color="#191919"/><Text style={s.kakaoText}>{busy?'로그인 연결 중…':'카카오로 시작하기'}</Text></Pressable>
   <Text style={s.caption}>처음 로그인하면 BT 계정이 만들어집니다.{"\n"}이미 가입했다면 같은 카카오 계정으로 로그인하세요.</Text>
+  {__DEV__&&<>
+   <Pressable accessibilityRole="button" disabled={busy} onPress={()=>{void enterTest();}} style={[s.kakao,{marginTop:18,backgroundColor:'#EEF1EA'}]}><Text style={s.kakaoText}>테스트001로 시작하기 (개발용)</Text></Pressable>
+   <Text style={s.caption}>카카오 인증 없이 기능을 확인합니다.{"\n"}테스트 기록은 이 기기에만 저장되며 서버에는 올라가지 않습니다.</Text>
+  </>}
   {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
  </ScrollView></SafeAreaView>;
 }

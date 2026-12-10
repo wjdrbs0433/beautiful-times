@@ -3,6 +3,7 @@ import { Image, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { User } from '@supabase/supabase-js';
 import { kakaoProfile } from '../auth/profile';
+import { isLocalTestUserId } from '../auth/localTest';
 
 export default function AccountProfile({user}:{user:User}) {
   const profile=kakaoProfile(user);
@@ -12,7 +13,7 @@ export default function AccountProfile({user}:{user:User}) {
       ? <Image source={{uri:profile.avatarUrl}} style={styles.avatar} accessibilityLabel="카카오 프로필 사진" onError={()=>setFailedUrl(profile.avatarUrl)} />
       : <View style={[styles.avatar,styles.placeholder]} accessibilityLabel="기본 프로필 사진"><Ionicons name="person-outline" size={28} color="#687862"/></View>}
     <View style={styles.details}>
-      <Text style={styles.label}>카카오 계정</Text>
+      <Text style={styles.label}>{isLocalTestUserId(user.id)?'개발용 테스트 계정':'카카오 계정'}</Text>
       <Text style={styles.name}>{profile.name}</Text>
     </View>
   </View>;

@@ -1,4 +1,5 @@
 import { AuthGate } from "./src/auth/AuthGate";
+import { isLocalTestUserId } from "./src/auth/localTest";
 import type { User } from "@supabase/supabase-js";
 import AccountProfile from "./src/components/AccountProfile";
 import React, { useEffect, useRef, useState } from "react";
@@ -258,6 +259,7 @@ function Chip({
 
 function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<void>; testIdle: () => Promise<void> }) {
   const userId = user.id;
+  const localTest = isLocalTestUserId(userId);
   const [data, setData] = useState<MemoryState>(initialState);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -311,6 +313,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
   async function saveAnniversary() {
     if (busy) return;
     if (!validDate(anniversary)) return tell("날짜 확인", "실제 날짜를 선택해 주세요.");
+    if (Number(anniversary.slice(0, 4)) > new Date().getFullYear()) return tell("날짜 확인", "시작일은 올해 또는 이전 연도로 선택해 주세요.");
     setBusy(true);
     try {
       const covers = { ...data.covers };
@@ -766,7 +769,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
           </Pressable>
         ))}
         <View style={{ flex: 1 }} />
-        <Text style={s.local}>{cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
+        <Text style={s.local}>{localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
       </View>
       <ScrollView
         ref={contentRef}
@@ -1073,7 +1076,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
             style={{ flex: 1 }}
             behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
-            <View style={s.sheetHeader}>
+            <View style={s.sheetHeader} onTouchEnd={sheet === "entry" ? dismissInputKeyboard : undefined}>
               <Text style={s.sectionTitle}>
                 {sheet === "plan"
                   ? "우리의 일정"
@@ -1124,7 +1127,8 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               ref={sheetScrollRef}
               key={sheet}
               contentContainerStyle={s.sheetContent}
-              keyboardShouldPersistTaps="always"
+              keyboardShouldPersistTaps={sheet === "entry" ? "handled" : "always"}
+              keyboardDismissMode={sheet === "entry" ? "on-drag" : "none"}
             >
               {sheet === "anniversary" && (
                 <>
@@ -1133,6 +1137,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     label="기준 날짜"
                     value={anniversary}
                     onChange={setAnniversary}
+                    maxYear={new Date().getFullYear()}
                   />
                   <Heading title="디데이 배경 사진" />
                   <CoverPreview uri={draftCover} />
@@ -1564,9 +1569,9 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       color={C.accent}
                     />
                     <Text style={s.cardTitle}>{cloud.status.message}</Text>
-                    <Text style={s.subtitle}>같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요.</Text>
+                    <Text style={s.subtitle}>{localTest ? "테스트001의 기록은 이 기기에만 저장됩니다. 카카오 인증·Supabase 동기화 테스트는 실제 계정으로 로그인해 주세요." : "같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요."}</Text>
                     {!!cloud.status.lastSyncedAt && <Text style={s.footnote}>최근 동기화: {new Date(cloud.status.lastSyncedAt).toLocaleString("ko-KR")}</Text>}
-                    <Button title={cloud.status.phase === "syncing" ? "동기화 중…" : "지금 동기화"} outline disabled={cloud.status.phase === "syncing"} onPress={() => { void cloud.refresh(); }} />
+                    {!localTest && <Button title={cloud.status.phase === "syncing" ? "동기화 중…" : "지금 동기화"} outline disabled={cloud.status.phase === "syncing"} onPress={() => { void cloud.refresh(); }} />}
                     {cloud.status.phase === "conflict" && <>
                       <Text style={s.footnote}>다른 기기와 같은 기록을 수정했어요. 선택 전 이 기기 기록을 JSON으로 내보내 보관할 수 있습니다.</Text>
                       <Button title="이 기기 변경을 적용" outline onPress={() => { void cloud.resolve("local"); }} />
@@ -1575,7 +1580,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   </View>
                   <Heading title="내 계정" />
                   <AccountProfile user={user} />
-                  <Text style={s.footnote}>카카오로 로그인했어요. 서버에 보관된 기록은 같은 계정으로 다시 불러올 수 있어요.</Text>
+                  <Text style={s.footnote}>{localTest ? "개발용 테스트001 계정을 사용 중입니다. 로그아웃해도 테스트 기록은 이 기기에 유지돼요." : "카카오로 로그인했어요. 서버에 보관된 기록은 같은 계정으로 다시 불러올 수 있어요."}</Text>
                   <Button title="로그아웃" outline onPress={() => { void logout().catch(() => tell("로그아웃 미완료", "다시 시도해 주세요.")); }} />
                   <Heading title="서비스 연결 상태" />
                   <Text style={s.footnote}>지도 연결은 개발자가 한 번 설정하면 자동으로 적용돼요. 가족이나 연인은 키를 입력할 필요가 없어요.</Text>
@@ -1588,7 +1593,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     <View key={label} style={s.settingsRow}>
                       <Text style={s.body}>{label}</Text>
                       <Text style={s.link}>
-                        {label === "카카오 로그인" ? "로그인됨" : label === "내 계정 서버 보관" ? (cloud.status.phase === "synced" ? "동기화됨" : "동기화 확인") : label === "카카오 지도·장소 검색" && kakaoJsKey
+                        {label === "카카오 로그인" ? (localTest ? "테스트 모드" : "로그인됨") : label === "내 계정 서버 보관" ? (localTest ? "기기에만 보관" : cloud.status.phase === "synced" ? "동기화됨" : "동기화 확인") : label === "카카오 지도·장소 검색" && kakaoJsKey
                           ? "연결 설정됨"
                           : "연결 준비 중"}
                       </Text>
@@ -1603,7 +1608,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     <Text style={s.footnote}>사진·기록의 실제 보관 상태는 위의 동기화 표시에서 확인할 수 있어요.</Text>
                   </View>}
                   {!!cloudError && <Text accessibilityRole="alert" style={s.notice}>{cloudError}</Text>}
-                  {__DEV__ && <>
+                  {__DEV__ && !localTest && <>
                     <Heading title="로그인 유지 테스트" />
                     <Text style={s.footnote}>이 기기의 마지막 사용을 31일 전으로 설정해 30일 미사용 만료를 확인합니다. 현재 기기에서 다시 로그인해야 합니다.</Text>
                     <Button title="31일 미사용 상태로 테스트" outline onPress={() => Alert.alert('미사용 만료 테스트', '이 기기에서 로그인이 해제됩니다. 기록은 보관되며 다시 로그인할 수 있어요.', [{text:'취소',style:'cancel'},{text:'테스트',onPress:()=>{void testIdle().catch(()=>tell('테스트 실패','다시 시도해 주세요.'));}}])} />
