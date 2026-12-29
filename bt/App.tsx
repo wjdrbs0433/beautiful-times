@@ -2,6 +2,7 @@ import { AuthGate } from "./src/auth/AuthGate";
 import { isLocalTestUserId } from "./src/auth/localTest";
 import type { User } from "@supabase/supabase-js";
 import AccountProfile from "./src/components/AccountProfile";
+import AlbumList from "./src/components/AlbumList";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -388,11 +389,13 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
   const photos = data.photos
     .filter((p) => p.space === space)
     .slice()
-    .reverse();
+    .reverse()
+    .sort((a, b) => b.date.localeCompare(a.date));
   const entries = data.entries
     .filter((e) => e.space === space)
     .slice()
-    .reverse();
+    .reverse()
+    .sort((a, b) => b.date.localeCompare(a.date));
   const next = plans.find((p) => p.date >= today()) ?? plans.at(-1);
   const newPlan = () => {
     clearSearch();
@@ -771,6 +774,39 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
         <View style={{ flex: 1 }} />
         <Text style={s.local}>{localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
       </View>
+      {tab === "album" ? (
+        <AlbumList
+          key={space}
+          photos={photos}
+          onSelect={(p) => { setPhoto(p); setSheet("photo"); }}
+          header={<>
+            <Text style={s.eyebrow}>MOMENTS WE KEEP</Text>
+            <Text style={s.pageTitle}>우리의 앨범</Text>
+            <Text style={s.subtitle}>다시 보고 싶은 순간들을 차곡차곡.</Text>
+            <View style={s.chips}>
+              <Chip
+                title="고화질"
+                active={quality === "high"}
+                onPress={() => setQuality("high")}
+              />
+              <Chip
+                title="원본"
+                active={quality === "original"}
+                onPress={() => setQuality("original")}
+              />
+              <Text style={s.caption}>추가할 사진의 화질</Text>
+            </View>
+            <Button
+              title={busy ? "사진 보관 중…" : "+ 사진 추가하기"}
+              onPress={pickPhotos}
+              disabled={busy}
+            />
+            <Text style={s.footnote}>
+              이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요.
+            </Text>
+          </>}
+        />
+      ) : (
       <ScrollView
         ref={contentRef}
         style={{ flex: 1 }}
@@ -912,59 +948,6 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
             )}
           </>
         )}
-        {tab === "album" && (
-          <>
-            <Text style={s.eyebrow}>MOMENTS WE KEEP</Text>
-            <Text style={s.pageTitle}>우리의 앨범</Text>
-            <Text style={s.subtitle}>다시 보고 싶은 순간들을 차곡차곡.</Text>
-            <View style={s.chips}>
-              <Chip
-                title="고화질"
-                active={quality === "high"}
-                onPress={() => setQuality("high")}
-              />
-              <Chip
-                title="원본"
-                active={quality === "original"}
-                onPress={() => setQuality("original")}
-              />
-              <Text style={s.caption}>추가할 사진의 화질</Text>
-            </View>
-            <Button
-              title={busy ? "사진 보관 중…" : "+ 사진 추가하기"}
-              onPress={pickPhotos}
-              disabled={busy}
-            />
-            <Text style={s.footnote}>
-              이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요.
-            </Text>
-            {photos.length ? (
-              <View style={s.albumGrid}>
-                {photos.map((p) => (
-                  <Pressable
-                    key={p.id}
-                    style={s.albumPhoto}
-                    onPress={() => {
-                      setPhoto(p);
-                      setSheet("photo");
-                    }}
-                  >
-                    <Image source={{ uri: p.uri }} style={s.albumImage} />
-                    <Text style={s.photoCaption} numberOfLines={1}>
-                      {p.caption || dateLabel(p.date)}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : (
-              <Empty
-                icon="camera-outline"
-                title="처음 담을 순간은 무엇인가요?"
-                body="사진을 추가하면 우리의 앨범이 생겨요."
-              />
-            )}
-          </>
-        )}
         {tab === "journal" && (
           <>
             <Text style={s.eyebrow}>WORDS FROM THE HEART</Text>
@@ -1026,6 +1009,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
           <Text style={s.endText}>우리의 아름다운 시간을 담다</Text>
         </View>
       </ScrollView>
+      )}
       <SafeAreaView edges={["bottom"]} style={s.navSafe}>
         <View style={s.nav}>
           {(
@@ -1405,11 +1389,10 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     onChange={(title) => setEntry((e) => ({ ...e, title }))}
                     placeholder="너에게 하고 싶은 말"
                   />
-                  <Field
+                  <CalendarField
                     label="날짜"
                     value={entry.date}
                     onChange={(date) => setEntry((e) => ({ ...e, date }))}
-                    placeholder="YYYY-MM-DD"
                   />
                   <Field
                     label="마음"
@@ -1492,8 +1475,19 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   />
                   <Text style={s.footnote}>
                     {photo.quality === "original" ? "원본" : "고화질"} ·{" "}
-                    {(photo.bytes / 1024 / 1024).toFixed(1)} MB · {photo.date}
+                    {(photo.bytes / 1024 / 1024).toFixed(1)} MB
                   </Text>
+                  <CalendarField
+                    label="사진 날짜"
+                    value={photo.date}
+                    onChange={(date) => setPhoto((p) => p && { ...p, date })}
+                  />
+                  <Field
+                    label="사진 위치 (선택)"
+                    value={photo.location ?? ""}
+                    onChange={(location) => setPhoto((p) => p && { ...p, location })}
+                    placeholder="장소명 또는 주소를 입력해 주세요"
+                  />
                   <Field
                     label="이 사진에 남기는 말"
                     value={photo.caption}
@@ -1503,12 +1497,16 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     placeholder="이 순간을 기억할 한마디"
                   />
                   <Button
-                    title="사진 글 저장"
+                    title="사진 정보 저장"
                     onPress={() => {
+                      if (!validDate(photo.date)) {
+                        tell("날짜 확인", "달력에서 올바른 날짜를 선택해 주세요.");
+                        return;
+                      }
                       setData((d) => ({
                         ...d,
                         photos: d.photos.map((p) =>
-                          p.id === photo.id ? photo : p,
+                          p.id === photo.id ? { ...p, date: photo.date, caption: photo.caption, location: photo.location?.trim() || undefined } : p,
                         ),
                       }));
                       setSheet(null);

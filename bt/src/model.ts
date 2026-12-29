@@ -27,6 +27,7 @@ export type Photo = {
   storagePath?: string;
   caption: string;
   date: string;
+  location?: string;
   quality: "original" | "high";
   bytes: number;
 };
