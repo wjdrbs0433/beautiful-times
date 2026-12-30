@@ -1,19 +1,17 @@
-import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import type { User } from '@supabase/supabase-js';
 import { kakaoProfile } from '../auth/profile';
 import { isLocalTestUserId } from '../auth/localTest';
+import { isPairTestUserId } from '../dev/pairIdentity';
+import ProfileAvatar from './ProfileAvatar';
 
-export default function AccountProfile({user}:{user:User}) {
+export default function AccountProfile({user, avatarUri}:{user:User; avatarUri?: string}) {
   const profile=kakaoProfile(user);
-  const [failedUrl,setFailedUrl]=useState('');
   return <View style={styles.card}>
-    {profile.avatarUrl&&failedUrl!==profile.avatarUrl
-      ? <Image source={{uri:profile.avatarUrl}} style={styles.avatar} accessibilityLabel="카카오 프로필 사진" onError={()=>setFailedUrl(profile.avatarUrl)} />
-      : <View style={[styles.avatar,styles.placeholder]} accessibilityLabel="기본 프로필 사진"><Ionicons name="person-outline" size={28} color="#687862"/></View>}
+    <ProfileAvatar uri={avatarUri ?? profile.avatarUrl} size={56} label="내 프로필 사진" />
     <View style={styles.details}>
-      <Text style={styles.label}>{isLocalTestUserId(user.id)?'개발용 테스트 계정':'카카오 계정'}</Text>
+      <Text style={styles.label}>{isPairTestUserId(user.id)?'두 계정 연결 테스트':isLocalTestUserId(user.id)?'개발용 테스트 계정':'카카오 계정'}</Text>
       <Text style={styles.name}>{profile.name}</Text>
     </View>
   </View>;

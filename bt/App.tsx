@@ -1,7 +1,9 @@
 import { AuthGate } from "./src/auth/AuthGate";
 import { isLocalTestUserId } from "./src/auth/localTest";
+import { isPairTestUserId, pairName, canEditPairRecord } from "./src/dev/pairIdentity";
 import type { User } from "@supabase/supabase-js";
 import AccountProfile from "./src/components/AccountProfile";
+import ConnectedProfiles from "./src/components/ConnectedProfiles";
 import AlbumList from "./src/components/AlbumList";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -261,7 +263,10 @@ function Chip({
 function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<void>; testIdle: () => Promise<void> }) {
   const userId = user.id;
   const localTest = isLocalTestUserId(userId);
+  const pairTest = isPairTestUserId(userId);
+  const testMode = localTest || pairTest;
   const [data, setData] = useState<MemoryState>(initialState);
+  const profileAvatar = data.profiles?.[userId]?.avatarUri;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const contentRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -373,13 +378,13 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
   }, [userId]);
   useEffect(() => {
     if (ready && !failed)
-      saveState(data, userId).catch(() =>
+      saveState(data, userId).catch((error) =>
         tell(
           "기록을 저장하지 못했어요",
-          "저장 공간을 확인해 주세요. 변경 내용이 아직 보관되지 않았어요.",
+          pairTest && error instanceof Error ? error.message : "저장 공간을 확인해 주세요. 변경 내용이 아직 보관되지 않았어요.",
         ),
       );
-  }, [data, ready, failed, userId]);
+  }, [data, ready, failed, userId, pairTest]);
   useEffect(() => {
     contentRef.current?.scrollTo({ y: 0, animated: false });
   }, [tab, space]);
@@ -444,6 +449,44 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
     } catch {
       tell("카카오맵을 열지 못했어요", "인터넷 연결을 확인해 주세요.");
     }
+  }
+  async function saveProfileAvatar(avatarUri?: string) {
+    const profiles = { ...data.profiles };
+    if (avatarUri) profiles[userId] = { avatarUri }; else delete profiles[userId];
+    const next = { ...data, profiles: Object.keys(profiles).length ? profiles : undefined };
+    await saveState(next, userId);
+    if (!pairTest) setData(next);
+  }
+  async function pickProfileAvatar() {
+    if (busy || !testMode) return;
+    setBusy(true);
+    let temporary: string | undefined;
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 1 });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      const edge = Math.min(asset.width, asset.height);
+      if (!edge) throw Error("사진 크기를 확인하지 못했어요.");
+      const output = await ImageManipulator.manipulateAsync(asset.uri, [
+        { crop: { originX: Math.floor((asset.width - edge) / 2), originY: Math.floor((asset.height - edge) / 2), width: edge, height: edge } },
+        { resize: { width: Math.min(320, edge) } },
+      ], { compress: 0.85, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+      if (output.uri !== asset.uri && output.uri.startsWith("file://")) temporary = output.uri;
+      if (!output.base64) throw Error("사진을 준비하지 못했어요.");
+      await saveProfileAvatar(`data:image/jpeg;base64,${output.base64}`);
+    } catch (error) {
+      tell("프로필 사진 저장 실패", error instanceof Error ? error.message : "사진을 다시 선택해 주세요.");
+    } finally {
+      if (temporary) await discardCoverFiles([temporary]);
+      setBusy(false);
+    }
+  }
+  async function resetProfileAvatar() {
+    if (busy || !testMode) return;
+    setBusy(true);
+    try { await saveProfileAvatar(); }
+    catch { tell("프로필 변경 실패", "다시 시도해 주세요."); }
+    finally { setBusy(false); }
   }
   async function pickCover(target: "saved" | "draft" = "saved") {
     if (busy) return;
@@ -772,7 +815,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
           </Pressable>
         ))}
         <View style={{ flex: 1 }} />
-        <Text style={s.local}>{localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
+        <Text style={s.local}>{pairTest ? `${pairName(userId)} · 연결 테스트` : localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
       </View>
       {tab === "album" ? (
         <AlbumList
@@ -802,7 +845,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               disabled={busy}
             />
             <Text style={s.footnote}>
-              이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요.
+              {pairTest ? "두 테스트 계정이 공유합니다. 사진과 기록은 이 브라우저에만 보관돼요." : "이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요."}
             </Text>
           </>}
         />
@@ -824,6 +867,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
             <Text style={s.subtitle}>
               평범한 하루도 우리에겐 소중한 시간이니까.
             </Text>
+            {pairTest && <ConnectedProfiles profiles={data.profiles} userId={userId} onEdit={() => setSheet("settings")} />}
             <Pressable
               style={s.hero}
               accessibilityRole="button"
@@ -983,6 +1027,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     {e.body}
                   </Text>
                   <Text style={s.footnote}>
+                    {pairTest && e.authorId ? `${pairName(e.authorId)} · ` : ""}
                     {e.audience === "private"
                       ? "나만 보는 초안"
                       : space === "couple"
@@ -1369,6 +1414,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               )}
               {sheet === "entry" && (
                 <>
+                  {pairTest && entry.authorId && <Text style={s.footnote}>{pairName(entry.authorId)}의 기록{canEditPairRecord(userId, entry) ? "" : " · 읽기 전용"}</Text>}
                   <View style={s.chips}>
                     <Chip
                       title="오늘의 기록"
@@ -1419,11 +1465,11 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     />
                   </View>
                   <Text style={s.footnote}>
-                    지금은 이 기기에만 저장돼요. 다른 사람에게 전송되지 않으며,
-                    특정 가족 선택 공개는 계정 연결 후 제공돼요.
+                    {pairTest ? "전체 공개 기록은 상대 테스트 계정에 보입니다. 나만 보는 초안은 작성자 화면에만 표시됩니다." : "지금은 이 기기에만 저장돼요. 다른 사람에게 전송되지 않으며, 특정 가족 선택 공개는 계정 연결 후 제공돼요."}
                   </Text>
                   <Button
                     title="기록 저장"
+                    disabled={!canEditPairRecord(userId, entry)}
                     onPress={() => {
                       if (
                         !entry.title.trim() ||
@@ -1448,7 +1494,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       setSheet(null);
                     }}
                   />
-                  {data.entries.some((e) => e.id === entry.id) && (
+                  {canEditPairRecord(userId, entry) && data.entries.some((e) => e.id === entry.id) && (
                     <Pressable
                       style={s.delete}
                       onPress={() =>
@@ -1468,6 +1514,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               )}
               {sheet === "photo" && photo && (
                 <>
+                  {pairTest && photo.authorId && <Text style={s.footnote}>{pairName(photo.authorId)}의 사진{canEditPairRecord(userId, photo) ? "" : " · 읽기 전용"}</Text>}
                   <Image
                     source={{ uri: photo.uri }}
                     style={s.photoDetail}
@@ -1498,6 +1545,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   />
                   <Button
                     title="사진 정보 저장"
+                    disabled={!canEditPairRecord(userId, photo)}
                     onPress={() => {
                       if (!validDate(photo.date)) {
                         tell("날짜 확인", "달력에서 올바른 날짜를 선택해 주세요.");
@@ -1529,6 +1577,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   </Text>
                   <Pressable
                     style={s.delete}
+                    disabled={!canEditPairRecord(userId, photo)}
                     onPress={() =>
                       remove(async () => {
                         const nextState = {
@@ -1567,7 +1616,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       color={C.accent}
                     />
                     <Text style={s.cardTitle}>{cloud.status.message}</Text>
-                    <Text style={s.subtitle}>{localTest ? "테스트001의 기록은 이 기기에만 저장됩니다. 카카오 인증·Supabase 동기화 테스트는 실제 계정으로 로그인해 주세요." : "같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요."}</Text>
+                    <Text style={s.subtitle}>{pairTest ? "테스트001과 테스트002가 연결되어 있습니다. 사진·글·일정은 같은 브라우저에서 공유되며 약 1초 간격으로 반영됩니다. 카카오·Supabase 서버에는 저장하지 않습니다." : localTest ? "테스트001의 기록은 이 기기에만 저장됩니다. 카카오 인증·Supabase 동기화 테스트는 실제 계정으로 로그인해 주세요." : "같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요."}</Text>
                     {!!cloud.status.lastSyncedAt && <Text style={s.footnote}>최근 동기화: {new Date(cloud.status.lastSyncedAt).toLocaleString("ko-KR")}</Text>}
                     {!localTest && <Button title={cloud.status.phase === "syncing" ? "동기화 중…" : "지금 동기화"} outline disabled={cloud.status.phase === "syncing"} onPress={() => { void cloud.refresh(); }} />}
                     {cloud.status.phase === "conflict" && <>
@@ -1577,8 +1626,13 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     </>}
                   </View>
                   <Heading title="내 계정" />
-                  <AccountProfile user={user} />
-                  <Text style={s.footnote}>{localTest ? "개발용 테스트001 계정을 사용 중입니다. 로그아웃해도 테스트 기록은 이 기기에 유지돼요." : "카카오로 로그인했어요. 서버에 보관된 기록은 같은 계정으로 다시 불러올 수 있어요."}</Text>
+                  <AccountProfile user={user} avatarUri={profileAvatar} />
+                  {testMode && <>
+                    <Button title={busy ? "사진 저장 중…" : profileAvatar ? "프로필 사진 변경" : "프로필 사진 선택"} outline disabled={busy} onPress={() => { void pickProfileAvatar(); }} />
+                    {!!profileAvatar && <Button title="기본 프로필로 변경" outline disabled={busy} onPress={() => { void resetProfileAvatar(); }} />}
+                    <Text style={s.footnote}>{pairTest ? "내 사진만 변경할 수 있어요. 선택한 사진은 바로 저장되고 상대 화면에도 표시됩니다. 브라우저 테스트 저장소에 보관합니다." : "사진을 선택하면 바로 저장돼요. 이 기기의 테스트 계정에만 보관합니다."}</Text>
+                  </>}
+                  <Text style={s.footnote}>{pairTest ? `${pairName(userId)}로 연결 테스트 중입니다. 닉네임이 다른 두 화면에서 작성해 보세요.` : localTest ? "개발용 테스트001 계정을 사용 중입니다. 로그아웃해도 테스트 기록은 이 기기에 유지돼요." : "카카오로 로그인했어요. 서버에 보관된 기록은 같은 계정으로 다시 불러올 수 있어요."}</Text>
                   <Button title="로그아웃" outline onPress={() => { void logout().catch(() => tell("로그아웃 미완료", "다시 시도해 주세요.")); }} />
                   <Heading title="서비스 연결 상태" />
                   <Text style={s.footnote}>지도 연결은 개발자가 한 번 설정하면 자동으로 적용돼요. 가족이나 연인은 키를 입력할 필요가 없어요.</Text>
@@ -1591,7 +1645,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     <View key={label} style={s.settingsRow}>
                       <Text style={s.body}>{label}</Text>
                       <Text style={s.link}>
-                        {label === "카카오 로그인" ? (localTest ? "테스트 모드" : "로그인됨") : label === "내 계정 서버 보관" ? (localTest ? "기기에만 보관" : cloud.status.phase === "synced" ? "동기화됨" : "동기화 확인") : label === "카카오 지도·장소 검색" && kakaoJsKey
+                        {label === "카카오 로그인" ? (testMode ? "테스트 모드" : "로그인됨") : label === "내 계정 서버 보관" ? (pairTest ? "브라우저 테스트 저장소" : localTest ? "기기에만 보관" : cloud.status.phase === "synced" ? "동기화됨" : "동기화 확인") : label === "카카오 지도·장소 검색" && kakaoJsKey
                           ? "연결 설정됨"
                           : "연결 준비 중"}
                       </Text>
@@ -1606,7 +1660,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     <Text style={s.footnote}>사진·기록의 실제 보관 상태는 위의 동기화 표시에서 확인할 수 있어요.</Text>
                   </View>}
                   {!!cloudError && <Text accessibilityRole="alert" style={s.notice}>{cloudError}</Text>}
-                  {__DEV__ && !localTest && <>
+                  {__DEV__ && !testMode && <>
                     <Heading title="로그인 유지 테스트" />
                     <Text style={s.footnote}>이 기기의 마지막 사용을 31일 전으로 설정해 30일 미사용 만료를 확인합니다. 현재 기기에서 다시 로그인해야 합니다.</Text>
                     <Button title="31일 미사용 상태로 테스트" outline onPress={() => Alert.alert('미사용 만료 테스트', '이 기기에서 로그인이 해제됩니다. 기록은 보관되며 다시 로그인할 수 있어요.', [{text:'취소',style:'cancel'},{text:'테스트',onPress:()=>{void testIdle().catch(()=>tell('테스트 실패','다시 시도해 주세요.'));}}])} />
@@ -1669,7 +1723,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     }}
                   />
                   <Text style={s.footnote}>
-                    서로 다른 계정 사이의 초대·공유, 권한 이전·연결 해제·회원 탈퇴는 다음 단계에서 제공돼요.
+                    {pairTest ? "두 계정 공유는 같은 브라우저에서만 작동하는 개발용 모의 연결입니다. 실제 카카오 초대·서버 공유·관리자 권한 테스트와는 별개입니다." : "서로 다른 계정 사이의 초대·공유, 권한 이전·연결 해제·회원 탈퇴는 다음 단계에서 제공돼요."}
                   </Text>
                 </>
               )}

@@ -10,7 +10,13 @@ import {kakaoLoginOptions} from './kakao';
 import {parseAuthCallback} from './callback';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {localTestEnabled,localTestUser,LOCAL_TEST_SESSION_KEY} from './localTest';
+import {pairProfileFromUrl,pairTestUser} from '../dev/pairIdentity';
 export function AuthGate({children}:{children:(user:User,logout:()=>Promise<void>,testIdle:()=>Promise<void>)=>React.ReactNode}) {
+ const profile=Platform.OS==='web'&&typeof window!=='undefined'?pairProfileFromUrl(window.location.href):null;
+ if(profile)return <>{children(pairTestUser(profile),async()=>{window.location.assign(window.location.pathname);},async()=>{})}</>;
+ return <AccountAuthGate>{children}</AccountAuthGate>;
+}
+function AccountAuthGate({children}:{children:(user:User,logout:()=>Promise<void>,testIdle:()=>Promise<void>)=>React.ReactNode}) {
  const [user,setUser]=useState<User|null>(null);
  const [testUser,setTestUser]=useState<User|null>(null);
  const [ready,setReady]=useState(false);

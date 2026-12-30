@@ -15,6 +15,7 @@ export type Stop = {
 };
 export type Plan = {
   id: string;
+  authorId?: string;
   space: Space;
   title: string;
   date: string;
@@ -22,6 +23,7 @@ export type Plan = {
 };
 export type Photo = {
   id: string;
+  authorId?: string;
   space: Space;
   uri: string;
   storagePath?: string;
@@ -33,6 +35,7 @@ export type Photo = {
 };
 export type Entry = {
   id: string;
+  authorId?: string;
   space: Space;
   title: string;
   body: string;
@@ -45,6 +48,7 @@ export type MemoryState = {
   onboarded: boolean;
   anniversaries: Partial<Record<Space, string>>;
   covers?: Partial<Record<Space, string>>;
+  profiles?: Record<string, { avatarUri?: string }>;
   kakaoJsKey?: string;
   plans: Plan[];
   photos: Photo[];

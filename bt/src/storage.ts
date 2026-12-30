@@ -5,7 +5,9 @@ import {initialState,type MemoryState} from './model';
 import {mergeDocuments,same,SyncConflict,type CloudDocument} from './cloud/document';
 import {accountClient,cleanupCovers,fetchAccount,hydrateDocument,newMeta,prepareDocument,writeAccount,type SyncMeta} from './cloud/repository';
 import {pendingCoverCleanup} from './cloud/coverCleanup';
-export type SyncStatus={phase:'idle'|'syncing'|'synced'|'offline'|'conflict'|'local-test';message:string;lastSyncedAt?:string};
+import {isPairTestUserId} from './dev/pairIdentity';
+import {pairStatus,subscribePair,loadPairState,savePairState,refreshPairState} from './dev/pairStore';
+export type SyncStatus={phase:'idle'|'syncing'|'synced'|'offline'|'conflict'|'local-test'|'pair-test';message:string;lastSyncedAt?:string};
 const localTestStatus:SyncStatus={phase:'local-test',message:'테스트001 · 이 기기에만 보관'};
 const recordKey=(id:string)=>isLocalTestUserId(id)?LOCAL_TEST_RECORDS_KEY:accountStorageKey(id);
 type Runtime={version:number;again:boolean;pull:boolean;running?:Promise<void>;state?:MemoryState;meta?:SyncMeta;status:SyncStatus;listeners:Set<(status:SyncStatus,state?:MemoryState)=>void>};
@@ -16,8 +18,8 @@ function enqueue<T>(task:()=>Promise<T>):Promise<T>{const next=writes.then(task)
 const metaKey=(id:string)=>accountStorageKey(id)+'.cloud.v1';
 const backupKey=(id:string)=>accountStorageKey(id)+'.before-cloud.v1';
 function emit(r:Runtime,status:SyncStatus,state?:MemoryState){r.status=status;for(const listener of r.listeners)listener(status,state);}
-export function cloudStatus(userId:string){return runtime(userId).status;}
-export function subscribeCloud(userId:string,listener:(status:SyncStatus,state?:MemoryState)=>void){const r=runtime(userId);r.listeners.add(listener);listener(r.status);return()=>{r.listeners.delete(listener);};}
+export function cloudStatus(userId:string):SyncStatus{if(isPairTestUserId(userId))return pairStatus(userId);return runtime(userId).status;}
+export function subscribeCloud(userId:string,listener:(status:SyncStatus,state?:MemoryState)=>void){if(isPairTestUserId(userId))return subscribePair(userId,listener);const r=runtime(userId);r.listeners.add(listener);listener(r.status);return()=>{r.listeners.delete(listener);};}
 async function readLocal(userId:string):Promise<MemoryState>{
  const raw=await AsyncStorage.getItem(recordKey(userId));if(!raw)return {...initialState};
  const d=JSON.parse(raw);if(d.version!==1||!Array.isArray(d.plans)||!Array.isArray(d.photos)||!Array.isArray(d.entries))throw Error('저장 형식 오류');return {...d,anniversaries:d.anniversaries??{}};
@@ -65,6 +67,7 @@ async function applyPulled(userId:string,r:Runtime,version:number,result:Awaited
  });
 }
 export async function loadState(userId:string):Promise<MemoryState>{
+ if(isPairTestUserId(userId))return loadPairState(userId);
  const r=runtime(userId);await writes.catch(()=>{});const local=await readLocal(userId);r.state=local;
  if(isLocalTestUserId(userId)){emit(r,localTestStatus);return local;}
  emit(r,{phase:'syncing',message:'계정 기록 불러오는 중…'});
@@ -96,10 +99,12 @@ function requestSync(userId:string,pull=false,preference?:'local'|'remote'){
  })().finally(()=>{r.running=undefined;if(r.again)void requestSync(userId,r.pull);});return r.running;
 }
 export function saveState(state:MemoryState,userId:string):Promise<void>{
+ if(isPairTestUserId(userId))return savePairState(state,userId);
  const r=runtime(userId);r.version++;
  return enqueue(async()=>{await AsyncStorage.setItem(recordKey(userId),JSON.stringify(state));r.state=state;}).then(()=>{if(isLocalTestUserId(userId))emit(r,localTestStatus);else void requestSync(userId);});
 }
 export async function syncNow(userId:string,preference?:'local'|'remote'){
+ if(isPairTestUserId(userId)){await refreshPairState(userId);return;}
  if(isLocalTestUserId(userId)){emit(runtime(userId),localTestStatus);return;}
  const r=runtime(userId);if(r.running)await r.running;
  if(preference){const state=r.state??await readLocal(userId);await AsyncStorage.setItem(accountStorageKey(userId)+'.conflict-backup.v1',JSON.stringify(state));}

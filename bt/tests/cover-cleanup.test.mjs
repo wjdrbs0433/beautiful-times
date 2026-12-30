@@ -23,6 +23,7 @@ test('새 배경 DB 저장에 실패하면 이전 파일을 삭제하지 않고 
  const storage=load(compile('../src/storage.ts'),{
   './auth/callback':{accountStorageKey:id=>'account.'+id},
   './auth/localTest':localTest,
+  './dev/pairIdentity':{isPairTestUserId:()=>false},'./dev/pairStore':{},
   '@react-native-async-storage/async-storage':{getItem:async key=>local.get(key)??null,setItem:async(key,value)=>{local.set(key,value);}},
   './model':{initialState:initial},'./cloud/document':documents,'./cloud/coverCleanup':cleanup,
   './cloud/repository':{
