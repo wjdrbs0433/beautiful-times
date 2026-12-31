@@ -1,7 +1,7 @@
 import type { MemoryState } from '../model';
 import { same } from '../cloud/document';
 import { isPairTestUserId, pairName } from './pairIdentity';
-import { emptyPairRoom, mergePairRoom, pairView, type PairRoom } from './pairRoom';
+import { emptyPairRoom, mergePairRoom, pairView, issueFamilyInvitation, familyInvitationDetails, acceptFamilyInvitation, type PairRoom, type FamilyInvitation } from './pairRoom';
 import type { PairListener, PairStatus } from './pairStore';
 
 const DB = 'bt-dev-two-account-test-v1';
@@ -73,4 +73,29 @@ export async function refreshPairState(userId: string) {
   const r = runtime(userId); await r.writes;
   const version = r.version, state = pairView(await transaction(), userId);
   if (version === r.version && !same(state, r.snapshot)) publish(userId, state);
+}
+async function changeFamily(userId: string, edit: (room: PairRoom) => PairRoom) {
+  const r = runtime(userId), version = ++r.version;
+  const task = r.writes.then(async () => {
+    const room = await transaction(edit);
+    if (version === r.version) publish(userId, pairView(room, userId));
+  });
+  r.writes = task.catch(() => {});
+  await task;
+}
+export async function createFamilyInvite(userId: string): Promise<FamilyInvitation> {
+  let invitation: FamilyInvitation | undefined;
+  const code = crypto.randomUUID(), familyId = crypto.randomUUID();
+  await changeFamily(userId, room => {
+    const result = issueFamilyInvitation(room, userId, code, familyId);
+    invitation = result.invitation; return result.room;
+  });
+  return invitation!;
+}
+export async function previewFamilyInvite(userId: string, code: string) {
+  runtime(userId);
+  return familyInvitationDetails(await transaction(), userId, code.trim());
+}
+export async function joinFamilyInvite(userId: string, code: string) {
+  await changeFamily(userId, room => acceptFamilyInvitation(room, userId, code.trim()));
 }

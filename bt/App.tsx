@@ -4,6 +4,8 @@ import { isPairTestUserId, pairName, canEditPairRecord } from "./src/dev/pairIde
 import type { User } from "@supabase/supabase-js";
 import AccountProfile from "./src/components/AccountProfile";
 import ConnectedProfiles from "./src/components/ConnectedProfiles";
+import ProfileAvatar from "./src/components/ProfileAvatar";
+import FamilyConnectionPanel from "./src/components/FamilyConnectionPanel";
 import AlbumList from "./src/components/AlbumList";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -58,7 +60,7 @@ import { useInputKeyboard, dismissInputKeyboard } from "./src/useInputKeyboard";
 import { ROUTE_BASE, durationLabel, distanceLabel, useTravelTimes } from "./src/routes";
 
 type Tab = "home" | "plans" | "album" | "journal";
-type Sheet = "settings" | "anniversary" | "plan" | "entry" | "photo" | null;
+type Sheet = "settings" | "anniversary" | "plan" | "entry" | "photo" | "family" | null;
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 const C = {
   ink: "#333833",
@@ -267,6 +269,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
   const testMode = localTest || pairTest;
   const [data, setData] = useState<MemoryState>(initialState);
   const profileAvatar = data.profiles?.[userId]?.avatarUri;
+  const familyConnection = data.familyConnection;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const contentRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -389,15 +392,15 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
     contentRef.current?.scrollTo({ y: 0, animated: false });
   }, [tab, space]);
   const plans = data.plans
-    .filter((p) => p.space === space)
+    .filter((p) => p.space === space && (!pairTest || space !== "family" || (p.familyId ? p.familyId === familyConnection?.id : p.authorId === userId)))
     .sort((a, b) => a.date.localeCompare(b.date));
   const photos = data.photos
-    .filter((p) => p.space === space)
+    .filter((p) => p.space === space && (!pairTest || space !== "family" || (p.familyId ? p.familyId === familyConnection?.id : p.authorId === userId)))
     .slice()
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date));
   const entries = data.entries
-    .filter((e) => e.space === space)
+    .filter((e) => e.space === space && (!pairTest || space !== "family" || (e.familyId ? e.familyId === familyConnection?.id : e.authorId === userId)))
     .slice()
     .reverse()
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -815,7 +818,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
           </Pressable>
         ))}
         <View style={{ flex: 1 }} />
-        <Text style={s.local}>{pairTest ? `${pairName(userId)} · 연결 테스트` : localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
+        <Text style={s.local}>{pairTest ? `${pairName(userId)} · ${space === "couple" ? "커플 연결" : familyConnection ? `가족 ${familyConnection.members.length}명` : "가족 미연결"}` : localTest ? "● 테스트 모드" : cloud.status.phase === "synced" ? "● 서버 보관" : cloud.status.phase === "syncing" ? "● 동기화 중" : "● 기기 보관 중"}</Text>
       </View>
       {tab === "album" ? (
         <AlbumList
@@ -845,7 +848,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               disabled={busy}
             />
             <Text style={s.footnote}>
-              {pairTest ? "두 테스트 계정이 공유합니다. 사진과 기록은 이 브라우저에만 보관돼요." : "이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요."}
+              {pairTest ? space === "couple" ? "커플로 연결된 두 테스트 계정이 공유합니다. 사진과 기록은 이 브라우저에만 보관돼요." : familyConnection ? "이 가족에 참여한 계정끼리 새 사진을 공유해요. 연결 전 개인 사진은 자동으로 공유하지 않아요." : "가족은 아직 연결되지 않았어요. 이 가족 공간의 기록은 내 테스트 계정에서만 보여요." : "이 기기에 보관돼요. 고화질은 용량을 줄여 저장해요."}
             </Text>
           </>}
         />
@@ -867,7 +870,19 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
             <Text style={s.subtitle}>
               평범한 하루도 우리에겐 소중한 시간이니까.
             </Text>
-            {pairTest && <ConnectedProfiles profiles={data.profiles} userId={userId} onEdit={() => setSheet("settings")} />}
+            {pairTest && space === "couple" && <ConnectedProfiles profiles={data.profiles} userId={userId} onEdit={() => setSheet("settings")} />}
+            {space === "family" && <View style={s.familyConnection}>
+              <Icon name="people-outline" size={30} color={C.accent} />
+              <Text style={[s.cardTitle, { marginTop: 12 }]}>{familyConnection ? `${familyConnection.name} · ${familyConnection.members.length}명` : "아직 연결된 가족이 없어요"}</Text>
+              {familyConnection && <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 16 }}>
+                {[userId, ...familyConnection.members.filter(member => member !== userId)].map(member => <View key={member} style={{ alignItems: "center", gap: 6 }}>
+                  <ProfileAvatar uri={data.profiles?.[member]?.avatarUri} size={48} label={`${pairName(member)} 가족 프로필`} />
+                  <Text style={s.caption}>{member === userId ? `${pairName(member)} · 나` : pairName(member)}</Text>
+                </View>)}
+              </View>}
+              <Text style={[s.footnote, { textAlign: "center" }]}>{familyConnection ? "참여를 수락한 가족만 함께하는 공간이에요." : "가족은 연인과 별도로 초대해 연결해요."}</Text>
+              <View style={{ width: "100%", marginTop: 12 }}><Button title={familyConnection ? "가족 초대·연결 관리" : "연결하기"} outline onPress={() => setSheet("family")} /></View>
+            </View>}
             <Pressable
               style={s.hero}
               accessibilityRole="button"
@@ -1110,6 +1125,8 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       ? "우리의 시작일"
                       : sheet === "photo"
                         ? "순간의 기록"
+                        : sheet === "family"
+                          ? "가족 연결"
                         : "BT 설정"}
               </Text>
               <Pressable
@@ -1154,6 +1171,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               keyboardShouldPersistTaps={sheet === "entry" ? "handled" : "always"}
               keyboardDismissMode={sheet === "entry" ? "on-drag" : "none"}
             >
+              {sheet === "family" && <FamilyConnectionPanel userId={userId} family={familyConnection} testMode={pairTest} />}
               {sheet === "anniversary" && (
                 <>
                   <Text style={s.subtitle}>선택한 날짜를 D+1로 세어요.</Text>
@@ -1445,7 +1463,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   <Text style={s.label}>공개 범위 설정</Text>
                   <View style={s.chips}>
                     <Chip
-                      title={space === "couple" ? "우리 둘" : "가족 전체"}
+                      title={space === "couple" ? "우리 둘" : pairTest && !familyConnection ? "내 가족 공간" : "가족 전체"}
                       active={entry.audience === "all"}
                       onPress={() =>
                         setEntry((e) => ({ ...e, audience: "all" }))
@@ -1460,7 +1478,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     />
                   </View>
                   <Text style={s.footnote}>
-                    {pairTest ? "전체 공개 기록은 상대 테스트 계정에 보입니다. 나만 보는 초안은 작성자 화면에만 표시됩니다." : "지금은 이 기기에만 저장돼요. 다른 사람에게 전송되지 않으며, 특정 가족 선택 공개는 계정 연결 후 제공돼요."}
+                    {pairTest ? space === "couple" ? "전체 공개 기록은 상대 테스트 계정에 보입니다. 나만 보는 초안은 작성자 화면에만 표시됩니다." : familyConnection ? "연결 후 새로 작성한 공개 글은 참여한 가족에게 보입니다. 기존 개인 기록과 비공개 초안은 자동으로 공유하지 않아요." : "가족 연결 전이므로 가족 기록은 내 테스트 계정에만 표시됩니다. 연인에게 공유되지 않아요." : "지금은 이 기기에만 저장돼요. 다른 사람에게 전송되지 않으며, 특정 가족 선택 공개는 계정 연결 후 제공돼요."}
                   </Text>
                   <Button
                     title="기록 저장"
@@ -1610,8 +1628,8 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       size={25}
                       color={C.accent}
                     />
-                    <Text style={s.cardTitle}>{cloud.status.message}</Text>
-                    <Text style={s.subtitle}>{pairTest ? "테스트001과 테스트002가 연결되어 있습니다. 사진·글·일정은 같은 브라우저에서 공유되며 약 1초 간격으로 반영됩니다. 카카오·Supabase 서버에는 저장하지 않습니다." : localTest ? "테스트001의 기록은 이 기기에만 저장됩니다. 카카오 인증·Supabase 동기화 테스트는 실제 계정으로 로그인해 주세요." : "같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요."}</Text>
+                    <Text style={s.cardTitle}>{pairTest && space === "family" ? familyConnection ? `${familyConnection.name} · ${familyConnection.members.length}명` : "가족 연결 전 · 내 가족 기록" : cloud.status.message}</Text>
+                    <Text style={s.subtitle}>{pairTest ? space === "couple" ? "테스트001과 테스트002가 커플로 연결되어 있습니다. 커플 사진·글·일정은 약 1초 간격으로 반영됩니다. 카카오·Supabase 서버에는 저장하지 않습니다." : familyConnection ? "참여를 수락한 계정끼리 가족 기록을 공유합니다. 연결 전 개인 기록은 자동으로 공유하지 않으며, 이 테스트는 같은 브라우저에서만 작동합니다." : "연인 연결은 가족 연결에 적용되지 않습니다. 가족 기록은 계정별로 보관합니다. 가족 홈의 연결하기에서 초대코드로 참여를 수락할 수 있어요." : localTest ? "테스트001의 기록은 이 기기에만 저장됩니다. 카카오 인증·Supabase 동기화 테스트는 실제 계정으로 로그인해 주세요." : "같은 카카오 계정으로 로그인하면 사진·배경·일정·글·디데이를 불러옵니다. 서버 보관 완료 전에는 이 기기의 기록을 유지해 주세요."}</Text>
                     {!!cloud.status.lastSyncedAt && <Text style={s.footnote}>최근 동기화: {new Date(cloud.status.lastSyncedAt).toLocaleString("ko-KR")}</Text>}
                     {!localTest && <Button title={cloud.status.phase === "syncing" ? "동기화 중…" : "지금 동기화"} outline disabled={cloud.status.phase === "syncing"} onPress={() => { void cloud.refresh(); }} />}
                     {cloud.status.phase === "conflict" && <>
@@ -1782,6 +1800,15 @@ const s = StyleSheet.create({
     maxWidth: 760,
     width: "100%",
     alignSelf: "center",
+  },
+  familyConnection: {
+    alignItems: "center",
+    padding: 22,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 18,
+    backgroundColor: C.white,
   },
   eyebrow: {
     fontSize: 10,
