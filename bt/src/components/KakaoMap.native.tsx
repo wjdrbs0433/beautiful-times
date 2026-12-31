@@ -39,7 +39,8 @@ export default function KakaoMap(props: MapProps) {
         key={uri}
         ref={ref}
         source={{ uri }}
-        style={{ height: 250, backgroundColor: "#EEF1EA" }}
+        containerStyle={{ flex: 0, height: 250 }}
+        style={{ flex: 0, height: 250, backgroundColor: "#EEF1EA" }}
         javaScriptEnabled
         originWhitelist={[base]}
         onShouldStartLoadWithRequest={(request: { url: string }) =>

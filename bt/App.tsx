@@ -938,7 +938,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                       setSheet("photo");
                     }}
                   >
-                    <Image source={{ uri: p.uri }} style={s.fill} />
+                    <Image source={{ uri: p.uri }} style={s.fill} resizeMode="cover" resizeMethod="resize" />
                   </Pressable>
                 ))}
               </View>
@@ -1026,14 +1026,9 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                   <Text style={s.entryBody} numberOfLines={3}>
                     {e.body}
                   </Text>
-                  <Text style={s.footnote}>
-                    {pairTest && e.authorId ? `${pairName(e.authorId)} · ` : ""}
-                    {e.audience === "private"
-                      ? "나만 보는 초안"
-                      : space === "couple"
-                        ? "우리 둘에게"
-                        : "가족에게"}
-                  </Text>
+                  {((pairTest && !!e.authorId) || e.audience === "private") && <Text style={s.footnote}>
+                    {[pairTest && e.authorId ? pairName(e.authorId) : "", e.audience === "private" ? "나만 보는 초안" : ""].filter(Boolean).join(" · ")}
+                  </Text>}
                 </Pressable>
               ))
             ) : (
@@ -2029,10 +2024,12 @@ const s = StyleSheet.create({
   },
   photoRow: { flexDirection: "row", gap: 8 },
   smallPhoto: {
-    flex: 1,
-    aspectRatio: 0.9,
+    width: "31%",
+    maxWidth: 140,
+    aspectRatio: 1,
     overflow: "hidden",
-    borderRadius: 4,
+    borderRadius: 8,
+    backgroundColor: C.soft,
   },
   fill: { width: "100%", height: "100%" },
   albumGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 16 },
