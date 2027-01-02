@@ -8,6 +8,7 @@ import {getAuthClient} from './client';
 import {openLogin} from './platform';
 import {kakaoLoginOptions} from './kakao';
 import {parseAuthCallback} from './callback';
+import {parseInvite,parseShare,PENDING_INVITE_KEY,PENDING_SHARE_KEY} from '../connections/invite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {localTestEnabled,localTestUser,LOCAL_TEST_SESSION_KEY} from './localTest';
 import {pairProfileFromUrl,pairTestUser} from '../dev/pairIdentity';
@@ -75,7 +76,10 @@ function AccountAuthGate({children}:{children:(user:User,logout:()=>Promise<void
    }catch{if(active)setError('로그인 연결을 준비하지 못했어요. 인터넷 연결을 확인한 뒤 앱을 다시 실행해 주세요.');}
    finally{if(active)setReady(true);}
   }
-  void initialize();return()=>{active=false;unsubscribe?.();appState?.remove();webCleanup?.();clearInterval(heartbeat);if(Platform.OS!=='web')void getAuthClient().then(({client})=>client.auth.stopAutoRefresh());};
+  const capture=async(url:string|null|undefined)=>{const invite=url&&parseInvite(url),share=url&&parseShare(url);if(invite)await AsyncStorage.setItem(PENDING_INVITE_KEY,JSON.stringify(invite));if(share)await AsyncStorage.setItem(PENDING_SHARE_KEY,JSON.stringify(share));};
+  const captured=Platform.OS==='web'?capture(window.location.href):Linking.getInitialURL().then(capture);
+  const inviteListener=Linking.addEventListener('url',event=>{void capture(event.url);});
+  void captured.catch(()=>{if(active)setError('초대를 보관하지 못했어요. 링크를 다시 열어 주세요.');}).then(()=>initialize());return()=>{inviteListener.remove();active=false;unsubscribe?.();appState?.remove();webCleanup?.();clearInterval(heartbeat);if(Platform.OS!=='web')void getAuthClient().then(({client})=>client.auth.stopAutoRefresh());};
  },[restore]);
  async function testIdle(){
   if(!__DEV__)return;

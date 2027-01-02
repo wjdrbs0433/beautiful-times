@@ -1,5 +1,16 @@
 # Repository workflow
 
+## Ongoing GitHub upload preference
+
+For every GitHub upload, publish only reviewed application source, tests,
+migrations, and empty configuration templates. Never include personal records,
+photos, real credentials, private development notes, database exports, screenshots,
+encrypted private backups, or machine-specific caches/builds.
+Use an explicit staged-file allowlist; never stage the entire workspace blindly.
+Report excluded files/categories in the conversation, not in a public audit file.
+Preserve this workflow for future upload requests. An upload request authorizes
+the reviewed commit/push, but does not authorize paid services or deployment.
+
 ## Private USB backup before Git upload
 
 The user requires the local encrypted USB backup to be refreshed before any

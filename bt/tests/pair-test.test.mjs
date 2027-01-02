@@ -150,3 +150,17 @@ test('가족 연결 전 기록은 자동 공유하지 않고 연결 후 새 가�
  room=mergePairRoom(room,guest,{...guest,entries:[...guest.entries,{...entry('family-reply'),space:'family'}]},b);
  assert.ok(pairView(room,a).entries.some(e=>e.id==='family-reply'));assert.ok(!pairView(room,a).entries.some(e=>e.id==='personal-b'));
 });
+
+test('가족 관리자 내보내기·초대 취소·이전·나가기와 해제 후 기록 접근 차단',()=>{
+ const {changeFamilyMembership}=load('../src/dev/pairRoom.ts',{'../model':model,'../cloud/document':documents,'./pairIdentity':identity});
+ let room=issueFamilyInvitation(emptyPairRoom(),a,'disconnect-test-123456','family-disconnect').room;
+ room=acceptFamilyInvitation(room,b,'disconnect-test-123456');
+ const before=pairView(room,a);
+ room=mergePairRoom(room,before,{...before,entries:[{...entry('family-record'),space:'family'}]},a);
+ assert.equal(pairView(room,b).entries.length,1);
+ assert.throws(()=>changeFamilyMembership(room,b,'remove',a));assert.throws(()=>changeFamilyMembership(room,a,'leave'));
+ const removed=changeFamilyMembership(room,a,'remove',b);
+ assert.equal(pairView(removed,b).familyConnection,undefined);assert.equal(pairView(removed,b).entries.length,0);
+ assert.throws(()=>mergePairRoom(removed,pairView(room,b),{...pairView(room,b),entries:[{...pairView(room,b).entries[0],body:'수정'}]},b));
+ room=changeFamilyMembership(room,a,'transfer',b);room=changeFamilyMembership(room,a,'leave');assert.equal(pairView(room,a).familyConnection,undefined);assert.equal(pairView(room,b).familyConnection.adminId,b);
+});

@@ -6,6 +6,7 @@ import ts from 'typescript';
 import React,{act} from 'react';
 import {JSDOM} from 'jsdom';
 import * as callbacks from '../src/auth/callback.ts';
+import * as invites from '../src/connections/invite.ts';
 const require=createRequire(import.meta.url);
 const compile=path=>ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
 function load(path,deps,dev){const module={exports:{}};new Function('__DEV__','require','module','exports',compile(path))(dev,name=>name in deps?deps[name]:require(name),module,module.exports);return module.exports;}
@@ -48,12 +49,12 @@ for(const [key,value] of Object.entries({window:dom.window,document:dom.window.d
 after(()=>{dom.window.close();for(const [key,value] of originals){if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key];}});
 const {createRoot}=await import('react-dom/client');
 const primitive=tag=>function Primitive({children,onPress,disabled,accessibilityRole}){return React.createElement(accessibilityRole==='button'?'button':tag,{onClick:onPress,disabled},children);};
-const native={ActivityIndicator:()=>null,View:primitive('div'),Text:primitive('span'),Pressable:primitive('button'),ScrollView:primitive('div'),StyleSheet:{create:v=>v},Platform:{OS:'web'},AppState:{currentState:'active'}};
+const native={Linking:{addEventListener:()=>({remove(){}})},ActivityIndicator:()=>null,View:primitive('div'),Text:primitive('span'),Pressable:primitive('button'),ScrollView:primitive('div'),StyleSheet:{create:v=>v},Platform:{OS:'web'},AppState:{currentState:'active'}};
 async function gate(t,identity,values,flag,pairProfile=null){
  let oauthCalls=0,sessionWrites=0,authCalls=0;
  const auth={getSession:async()=>({data:{session:null},error:null}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),signInWithOAuth:async()=>{oauthCalls++;throw Error('OAuth must not run');},signOut:async()=>{sessionWrites++;return {error:null};}};
  const {AuthGate}=load('../src/auth/AuthGate.tsx',{
-  'react-native':native,'react-native-safe-area-context':{SafeAreaView:primitive('div')},'@expo/vector-icons':{Ionicons:()=>null},
+  '../connections/invite':invites,'react-native':native,'react-native-safe-area-context':{SafeAreaView:primitive('div')},'@expo/vector-icons':{Ionicons:()=>null},
   '../cloudConnection':{checkCloudConnection:()=>{throw Error('No network in test mode');}},
   './client':{getAuthClient:async()=>{authCalls++;return {client:{auth},activity:{takeExpired:()=>false,markActive:async()=>{}}};}},
   '../dev/pairIdentity':{pairProfileFromUrl:()=>pairProfile,pairTestUser:pairIdentity.pairTestUser},

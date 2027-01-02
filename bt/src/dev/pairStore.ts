@@ -11,3 +11,5 @@ export async function refreshPairState(_userId: string): Promise<void> { return 
 export async function createFamilyInvite(_userId: string): Promise<FamilyInvitation> { return unsupported(); }
 export async function previewFamilyInvite(_userId: string, _code: string): Promise<FamilyInvitation> { return unsupported(); }
 export async function joinFamilyInvite(_userId: string, _code: string): Promise<void> { return unsupported(); }
+
+export async function manageFamily(_userId: string, _action: 'revoke'|'remove'|'leave'|'transfer', _target?: string): Promise<void> { return unsupported(); }

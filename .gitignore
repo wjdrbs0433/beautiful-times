@@ -64,3 +64,9 @@ local.properties
 .idea/
 *.swp
 *.swo
+
+# Supabase CLI local cache (not application source).
+/bt/supabase/.temp/
+
+# Internal development/test notes remain on this computer.
+/bt/CONNECTION-TEST.md

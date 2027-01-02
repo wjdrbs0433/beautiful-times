@@ -52,6 +52,23 @@ export function acceptFamilyInvitation(room: PairRoom, userId: string, code: str
   family.members.push(userId); next.familyInvites![code].usedBy = userId; next.revision++;
   return next;
 }
+export function changeFamilyMembership(room: PairRoom, userId: string, action: 'revoke'|'remove'|'leave'|'transfer', target?: string) {
+  assertUser(userId);
+  const next=structuredClone(room), family=currentFamily(next,userId);
+  if(!family)throw Error('연결된 가족이 없어요.');
+  if(action!=='leave'&&family.adminId!==userId)throw Error('가족 관리자만 변경할 수 있어요.');
+  if(action==='transfer') {
+    if(!target||target===userId||!family.members.includes(target))throw Error('다른 가족 구성원을 선택해 주세요.');
+    family.adminId=target;
+  }else if(action!=='revoke') {
+    const member=action==='leave'?userId:target;
+    if(!member||!family.members.includes(member)||(action==='remove'&&member===userId))throw Error('구성원을 확인해 주세요.');
+    if(member===family.adminId&&family.members.length>1)throw Error('관리자 권한을 이전한 후 나가 주세요.');
+    family.members=family.members.filter(id=>id!==member);
+  }
+  for(const [code,invite] of Object.entries(next.familyInvites??{}))if(invite.familyId===family.id)delete next.familyInvites![code];
+  next.revision++;return next;
+}
 function sameRecord(left: unknown, right: unknown) {
   const content = (value: unknown) => {
     if (!value || typeof value !== 'object') return value;

@@ -6,8 +6,11 @@ import AccountProfile from "./src/components/AccountProfile";
 import ConnectedProfiles from "./src/components/ConnectedProfiles";
 import ProfileAvatar from "./src/components/ProfileAvatar";
 import FamilyConnectionPanel from "./src/components/FamilyConnectionPanel";
+import ConnectionPanel from "./src/components/ConnectionPanel";
+import InvitationFlow from "./src/components/InvitationFlow";
+import { connectionRequest, type Connection } from "./src/connections/api";
 import AlbumList from "./src/components/AlbumList";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -262,7 +265,7 @@ function Chip({
   );
 }
 
-function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<void>; testIdle: () => Promise<void> }) {
+function BTApp({ user, logout, testIdle, initialSpace = "couple" }: { user: User; logout: () => Promise<void>; testIdle: () => Promise<void>; initialSpace?: Space }) {
   const userId = user.id;
   const localTest = isLocalTestUserId(userId);
   const pairTest = isPairTestUserId(userId);
@@ -270,10 +273,19 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
   const [data, setData] = useState<MemoryState>(initialState);
   const profileAvatar = data.profiles?.[userId]?.avatarUri;
   const familyConnection = data.familyConnection;
+  const [serverConnections, setServerConnections] = useState<Partial<Record<Space, Connection|null>>>({});
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const contentRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const [space, setSpace] = useState<Space>("couple");
+  const [space, setSpace] = useState<Space>(initialSpace);
+  const connectionChanged = useCallback((connection: Connection|null) => { setServerConnections(old => ({...old, [space]:connection})); }, [space]);
+  useEffect(() => {
+    if(testMode)return;
+    let active=true;
+    const refresh=()=>{ for(const kind of ['couple','family'] as const)void connectionRequest<Connection|null>(userId,kind,'list').then(value=>{if(active)setServerConnections(old=>({...old,[kind]:value}));}).catch(()=>{}); };
+    refresh();const timer=setInterval(refresh,15000);
+    return()=>{active=false;clearInterval(timer);};
+  },[userId,testMode]);
   const [tab, setTab] = useState<Tab>("home");
   const [sheet, setSheet] = useState<Sheet>(null);
   const [tour, setTour] = useState(0);
@@ -870,8 +882,12 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
             <Text style={s.subtitle}>
               평범한 하루도 우리에겐 소중한 시간이니까.
             </Text>
+            {!testMode && <View style={s.familyConnection}>
+              <Text style={s.cardTitle}>{serverConnections[space] ? `${serverConnections[space]!.name} · ${serverConnections[space]!.members.length}명` : `${space === "couple" ? "커플" : "가족"} 연결`}</Text>
+              <Button title={serverConnections[space] ? "초대·연결 관리" : "연결하기"} outline onPress={() => setSheet("family")} />
+            </View>}
             {pairTest && space === "couple" && <ConnectedProfiles profiles={data.profiles} userId={userId} onEdit={() => setSheet("settings")} />}
-            {space === "family" && <View style={s.familyConnection}>
+            {pairTest && space === "family" && <View style={s.familyConnection}>
               <Icon name="people-outline" size={30} color={C.accent} />
               <Text style={[s.cardTitle, { marginTop: 12 }]}>{familyConnection ? `${familyConnection.name} · ${familyConnection.members.length}명` : "아직 연결된 가족이 없어요"}</Text>
               {familyConnection && <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 16, paddingVertical: 16 }}>
@@ -1171,7 +1187,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
               keyboardShouldPersistTaps={sheet === "entry" ? "handled" : "always"}
               keyboardDismissMode={sheet === "entry" ? "on-drag" : "none"}
             >
-              {sheet === "family" && <FamilyConnectionPanel userId={userId} family={familyConnection} testMode={pairTest} />}
+              {sheet === "family" && (pairTest ? <FamilyConnectionPanel userId={userId} family={familyConnection} testMode={pairTest} /> : localTest ? <Text>실제 카카오 계정으로 로그인해 초대와 연결을 테스트해 주세요.</Text> : <ConnectionPanel key={space} userId={userId} kind={space} onChange={connectionChanged} />)}
               {sheet === "anniversary" && (
                 <>
                   <Text style={s.subtitle}>선택한 날짜를 D+1로 세어요.</Text>
@@ -1736,7 +1752,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
                     }}
                   />
                   <Text style={s.footnote}>
-                    {pairTest ? "두 계정 공유는 같은 브라우저에서만 작동하는 개발용 모의 연결입니다. 실제 카카오 초대·서버 공유·관리자 권한 테스트와는 별개입니다." : "서로 다른 계정 사이의 초대·공유, 권한 이전·연결 해제·회원 탈퇴는 다음 단계에서 제공돼요."}
+                    {pairTest ? "두 계정 공유는 같은 브라우저에서만 작동하는 개발용 모의 연결입니다. 실제 카카오 초대·서버 공유·관리자 권한 테스트와는 별개입니다." : "홈의 초대·연결 관리에서 초대 수락, 관리자 이전과 연결 해제를 할 수 있어요. 기존 개인 기록은 자동으로 공유하지 않습니다."}
                   </Text>
                 </>
               )}
@@ -1750,7 +1766,7 @@ function BTApp({ user, logout, testIdle }: { user: User; logout: () => Promise<v
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AuthGate>{(user, logout, testIdle) => <BTApp key={user.id} user={user} logout={logout} testIdle={testIdle} />}</AuthGate>
+      <AuthGate>{(user, logout, testIdle) => <InvitationFlow key={user.id} user={user} enabled={!isLocalTestUserId(user.id) && !isPairTestUserId(user.id)}>{(initialSpace) => <BTApp key={`${user.id}-${initialSpace}`} user={user} logout={logout} testIdle={testIdle} initialSpace={initialSpace} />}</InvitationFlow>}</AuthGate>
     </SafeAreaProvider>
   );
 }

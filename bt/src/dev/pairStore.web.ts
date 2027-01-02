@@ -1,7 +1,7 @@
 import type { MemoryState } from '../model';
 import { same } from '../cloud/document';
 import { isPairTestUserId, pairName } from './pairIdentity';
-import { emptyPairRoom, mergePairRoom, pairView, issueFamilyInvitation, familyInvitationDetails, acceptFamilyInvitation, type PairRoom, type FamilyInvitation } from './pairRoom';
+import { emptyPairRoom, mergePairRoom, pairView, changeFamilyMembership, issueFamilyInvitation, familyInvitationDetails, acceptFamilyInvitation, type PairRoom, type FamilyInvitation } from './pairRoom';
 import type { PairListener, PairStatus } from './pairStore';
 
 const DB = 'bt-dev-two-account-test-v1';
@@ -98,4 +98,8 @@ export async function previewFamilyInvite(userId: string, code: string) {
 }
 export async function joinFamilyInvite(userId: string, code: string) {
   await changeFamily(userId, room => acceptFamilyInvitation(room, userId, code.trim()));
+}
+
+export async function manageFamily(userId: string, action: 'revoke'|'remove'|'leave'|'transfer', target?: string) {
+ await changeFamily(userId,room=>changeFamilyMembership(room,userId,action,target));
 }
